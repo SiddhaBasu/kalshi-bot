@@ -23,6 +23,7 @@
     if (-not (Need "Git" { [bool](Get-Command git -ErrorAction SilentlyContinue) } "Git.Git")) { return }
     if (-not (Need "Python 3.12" { try { py -3.12 --version 2>$null | Out-Null; $LASTEXITCODE -eq 0 } catch { $false } } "Python.Python.3.12")) { return }
 
+    Write-Host "[1/6] Getting the code ..."
     if (Test-Path (Join-Path $dir ".git")) {
       Run git -C $dir fetch origin $branch
       Run git -C $dir checkout $branch
@@ -31,24 +32,27 @@
       Run git clone -b $branch $repo $dir
     }
     Set-Location $dir -ErrorAction Stop
+    Write-Host "[2/6] Code ready in $dir"
 
+    Write-Host "[3/6] Python environment ..."
     if (-not (Test-Path ".venv")) { Run py -3.12 -m venv .venv }
+    Write-Host "[4/6] Installing dependencies (a few minutes the first time) ..."
     Run .\.venv\Scripts\python.exe -m pip install --quiet --upgrade pip
     Run .\.venv\Scripts\python.exe -m pip install --quiet -r requirements.txt
 
-    # Start-at-log-on task. RAILWAY_ENVIRONMENT=local only turns off run.py's auto-reload.
-    $cmd = "/c cd /d `"$dir`" && set RAILWAY_ENVIRONMENT=local&& set PYTHONPATH=$dir&& .venv\Scripts\python.exe run.py >> collector.log 2>&1"
-    $action   = New-ScheduledTaskAction -Execute "cmd.exe" -Argument $cmd
-    $trigger  = New-ScheduledTaskTrigger -AtLogOn
-    $settings = New-ScheduledTaskSettingsSet -StartWhenAvailable -RestartCount 99 -RestartInterval (New-TimeSpan -Minutes 1) -ExecutionTimeLimit ([TimeSpan]::Zero)
-    Register-ScheduledTask -TaskName "KalshiCollector" -Action $action -Trigger $trigger -Settings $settings -Force -ErrorAction Stop | Out-Null
+    # Start at every log-on with NO admin rights: a hidden launcher in the user's Startup folder.
+    $runner  = Join-Path $dir "scripts\run-collector.cmd"
+    $startup = [Environment]::GetFolderPath("Startup")
+    $vbs     = Join-Path $startup "KalshiCollector.vbs"
+    Set-Content -Path $vbs -Encoding ASCII -Value ('CreateObject("Wscript.Shell").Run """' + $runner + '""", 0, False')
+    Write-Host "[5/6] Startup launcher installed: $vbs"
 
     # Keep the PC awake while plugged in (sleeping creates gaps in the 1 Hz data).
     powercfg /change standby-timeout-ac 0
     powercfg /change hibernate-timeout-ac 0
 
-    Start-ScheduledTask -TaskName "KalshiCollector" -ErrorAction Stop
-    Write-Host "Starting the collector (first start can take a minute) ..."
+    Write-Host "[6/6] Starting the collector now ..."
+    Start-Process -FilePath "wscript.exe" -ArgumentList "`"$vbs`""
     $ok = $false
     for ($i = 0; $i -lt 40; $i++) {
       Start-Sleep -Seconds 3
