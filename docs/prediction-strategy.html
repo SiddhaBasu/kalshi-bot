@@ -115,16 +115,27 @@ code{background:var(--card);padding:1px 5px;border-radius:4px;font-size:13px}
 </table>
 <p>With the leak removed the model is slightly <i>worse</i> than the market, and the one-contract backtest loses money (95% CI −$0.063 to −$0.007 per contract, 1,048 trades). Caveats: 21 days is a short sample, and entry prices are quoted asks derived from candle bid/ask closes, not confirmed fills. Neither caveat is likely to turn a negative result into a profitable one. Reproduce with <code>PYTHONPATH=. python -m backend.research.leakage_audit 21</code>; raw output is in <code>docs/leakage_audit_results.json</code>.</p>
 
-<h2>7. What happens next</h2>
-<p>The fixes are in (<code>build_feature_frame(causal=True)</code> is now the default). The September model artifact was trained on leaky features and should not be trusted. The honest path is to retrain on causal data and look for any real signal: the quote-staleness idea, finer momentum, orderbook imbalance. If nothing beats the market out of sample after fees, this stays a research and charting tool.</p>
-
+<h2>7. Signal search on causal data</h2>
+<p>Every candidate starts from the market's own price and has to earn a correction on top of it. Scored walk-forward by window, 21 days, 1,939 windows; the gain is the Brier improvement over the market (negative = worse), with a window-clustered t-statistic.</p>
 <table>
-<tr><th>Step</th><th>Question it answers</th></tr>
-<tr><td>Leakage audit</td><td>Does any feature use information from after the prediction time? Is the 20%+ bucket an artifact?</td></tr>
-<tr><td>Reproduce on fresh data</td><td>Do the September gains hold on December windows?</td></tr>
-<tr><td>Net-of-fee P&amp;L backtest</td><td>One entry per window at a realistic ask, minus Kalshi fees: does it make money, with confidence intervals?</td></tr>
-<tr><td>Ablation</td><td>GBM only vs. current 23 features vs. a LightGBM variant with finer momentum and book imbalance: which inputs actually help?</td></tr>
-<tr><td>Paper trading, 1 contract / window</td><td>Live forward evidence, with a $2–4 session loss cap.</td></tr>
+<tr><th>Market plus…</th><th>Brier gain, all rows</th><th>t</th><th>1 contract/window, net of fee</th></tr>
+<tr><td>nothing (just recalibrate the market)</td><td>−0.0007</td><td>−2.5</td><td>no trades</td></tr>
+<tr><td>GBM prior / position z-score</td><td>−0.0007</td><td>−2.4</td><td>no trades</td></tr>
+<tr><td>quote staleness (minute resolution)</td><td>−0.0008</td><td>−2.6</td><td>no trades</td></tr>
+<tr><td>momentum and volume</td><td>−0.0006</td><td>−1.3</td><td>−$0.107 (96 trades)</td></tr>
+<tr><td>technical indicators</td><td>−0.0034</td><td>−4.5</td><td>−$0.076 (366)</td></tr>
+<tr><td>volatility features</td><td>−0.0053</td><td>−4.1</td><td>−$0.043 (317)</td></tr>
+<tr><td>calendar and settlement bias</td><td>−0.0044</td><td>−3.4</td><td>−$0.026 (455)</td></tr>
+<tr><td>all groups</td><td>−0.0116</td><td>−5.6</td><td>−$0.031 (868)</td></tr>
+<tr><td>residual XGBoost (market as starting margin)</td><td>−0.0051</td><td>−4.2</td><td>−$0.056 (312)</td></tr>
 </table>
-<p>If the net edge isn't clearly positive out of sample, the conclusion is that this market is too efficient for this model to trade profitably, and the system stays a research and charting tool.</p>
+<p><b>Nothing beats the market, and adding features makes it worse.</b> That pattern means the market is already well calibrated on this data and the extra features mostly add noise. The retrained production model agrees: Brier 0.158 against the market's 0.152, and the training report now says so explicitly.</p>
+<div class="note"><b>What this does not test.</b> The "Kalshi reprices a few seconds late" idea needs sub-minute data. The backfilled history is one row per minute, so quote staleness and 5 to 30 second momentum can't be measured on it. Testing that needs live 1 Hz snapshots collected over a couple of weeks. Longer history would also help, though 21 days of clear negatives is unlikely to flip sign.</div>
+
+<h2>8. What happens next</h2>
+<ol>
+<li>Keep the 1 Hz pollers running to build the data the latency idea needs.</li>
+<li>Holdout moved to start 2026-12-17 06:30 UTC, so windows from then on are a clean forward test. The old September date had silently made all recent data "holdout", which stopped retraining from working.</li>
+<li>Re-run <code>python -m backend.research.signal_search</code> as data accumulates. If nothing beats the market after fees out of sample, this stays a charting and research tool.</li>
+</ol>
 </main></body></html>

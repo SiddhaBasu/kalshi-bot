@@ -104,7 +104,7 @@ class Settings(BaseSettings):
     # NEVER used for training/tuning, only for a one-shot forward evaluation
     # via evaluate_holdout() in backend/core/btc_model_training.py. Do not
     # move this forward just because a retrain would like more data.
-    BTC_HOLDOUT_START: str = "2026-09-10T04:42:15"
+    BTC_HOLDOUT_START: str = "2026-12-17T06:30:00"  # moved forward 2026-12-17: the Sept date had made ALL recent data "holdout", so retraining was silently a no-op; windows before this date were also seen during the leakage audit and signal search
 
     # REAL BTC trading -- deliberately OFF by default and separate from
     # BTC_PAPER_TRADING_ENABLED above. Two independent switches must both be

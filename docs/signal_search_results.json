@@ -1,0 +1,198 @@
+[
+  {
+    "model": "market_only (recalibrated)",
+    "brier_gain_all": [
+      -0.00074,
+      0.00029,
+      -2.51
+    ],
+    "brier_gain_5min_plus": [
+      -0.00047,
+      0.00036,
+      -1.28
+    ],
+    "backtest": {
+      "trades": 0
+    }
+  },
+  {
+    "model": "market + gbm_prior",
+    "brier_gain_all": [
+      -0.00074,
+      0.00031,
+      -2.41
+    ],
+    "brier_gain_5min_plus": [
+      -0.00042,
+      0.00038,
+      -1.1
+    ],
+    "backtest": {
+      "trades": 0
+    }
+  },
+  {
+    "model": "market + position_z",
+    "brier_gain_all": [
+      -0.00074,
+      0.00031,
+      -2.39
+    ],
+    "brier_gain_5min_plus": [
+      -0.00042,
+      0.00038,
+      -1.09
+    ],
+    "backtest": {
+      "trades": 0
+    }
+  },
+  {
+    "model": "market + staleness",
+    "brier_gain_all": [
+      -0.00076,
+      0.00029,
+      -2.59
+    ],
+    "brier_gain_5min_plus": [
+      -0.0005,
+      0.00036,
+      -1.38
+    ],
+    "backtest": {
+      "trades": 0
+    }
+  },
+  {
+    "model": "market + momentum",
+    "brier_gain_all": [
+      -0.00058,
+      0.00045,
+      -1.27
+    ],
+    "brier_gain_5min_plus": [
+      -0.00078,
+      0.00057,
+      -1.36
+    ],
+    "backtest": {
+      "trades": 96,
+      "win_rate": 0.406,
+      "avg_net": -0.1074,
+      "ci95": [
+        -0.2016,
+        -0.0132
+      ]
+    }
+  },
+  {
+    "model": "market + technicals",
+    "brier_gain_all": [
+      -0.00339,
+      0.00075,
+      -4.49
+    ],
+    "brier_gain_5min_plus": [
+      -0.00383,
+      0.00096,
+      -3.99
+    ],
+    "backtest": {
+      "trades": 366,
+      "win_rate": 0.426,
+      "avg_net": -0.0756,
+      "ci95": [
+        -0.1257,
+        -0.0256
+      ]
+    }
+  },
+  {
+    "model": "market + volatility",
+    "brier_gain_all": [
+      -0.00527,
+      0.00129,
+      -4.09
+    ],
+    "brier_gain_5min_plus": [
+      -0.00702,
+      0.00164,
+      -4.27
+    ],
+    "backtest": {
+      "trades": 317,
+      "win_rate": 0.486,
+      "avg_net": -0.0434,
+      "ci95": [
+        -0.0983,
+        0.0115
+      ]
+    }
+  },
+  {
+    "model": "market + calendar_bias",
+    "brier_gain_all": [
+      -0.00441,
+      0.0013,
+      -3.39
+    ],
+    "brier_gain_5min_plus": [
+      -0.00483,
+      0.00159,
+      -3.03
+    ],
+    "backtest": {
+      "trades": 455,
+      "win_rate": 0.486,
+      "avg_net": -0.0256,
+      "ci95": [
+        -0.071,
+        0.0197
+      ]
+    }
+  },
+  {
+    "model": "market + ALL groups",
+    "brier_gain_all": [
+      -0.01161,
+      0.00206,
+      -5.64
+    ],
+    "brier_gain_5min_plus": [
+      -0.01479,
+      0.00253,
+      -5.85
+    ],
+    "backtest": {
+      "trades": 868,
+      "win_rate": 0.487,
+      "avg_net": -0.0314,
+      "ci95": [
+        -0.0641,
+        0.0014
+      ]
+    }
+  },
+  {
+    "model": "residual XGBoost (23 feats)",
+    "brier_gain_all": [
+      -0.00505,
+      0.00121,
+      -4.17
+    ],
+    "brier_gain_5min_plus": [
+      -0.00575,
+      0.00145,
+      -3.95
+    ],
+    "backtest": {
+      "trades": 312,
+      "win_rate": 0.462,
+      "avg_net": -0.0555,
+      "ci95": [
+        -0.1097,
+        -0.0014
+      ]
+    }
+  }
+]
