@@ -77,7 +77,9 @@ def _tick_stats(close_time: datetime, now: datetime):
     return spot, known_avg, len(known), tick_vol
 
 
-async def generate_late_window_trade() -> Optional[dict]:
+async def evaluate_late_window() -> Optional[dict]:
+    """Side-effect-free decision for the current window: fair probability, asks, and the best side's edge after fee.
+    Shared by the paper trader and the live (real-money) executor. Returns None when it is not time to act."""
     market = await kalshi_poll.get_current_market()
     if not market:
         return None
@@ -130,6 +132,21 @@ async def generate_late_window_trade() -> Optional[dict]:
         options.append(("no", (1 - fair_yes) - no_ask - trade_fee(1, no_ask), no_ask))
     if options:
         best_side, net_edge, _ = max(options, key=lambda o: o[1])
+
+    return {
+        "ticker": ticker, "market": market, "close_time": close_time, "now": now, "seconds_remaining": s,
+        "strike": strike, "spot": spot, "known_avg": known_avg, "n_known": n_known, "sigma": sigma,
+        "fair_yes": fair_yes, "yes_ask": yes_ask, "no_ask": no_ask, "best_side": best_side, "net_edge": net_edge,
+    }
+
+
+async def generate_late_window_trade() -> Optional[dict]:
+    d = await evaluate_late_window()
+    if not d:
+        return None
+    ticker, market, close_time, now, s = d["ticker"], d["market"], d["close_time"], d["now"], d["seconds_remaining"]
+    strike, spot, known_avg, n_known, sigma = d["strike"], d["spot"], d["known_avg"], d["n_known"], d["sigma"]
+    fair_yes, yes_ask, no_ask, best_side, net_edge = d["fair_yes"], d["yes_ask"], d["no_ask"], d["best_side"], d["net_edge"]
 
     db = SessionLocal()
     try:

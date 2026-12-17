@@ -127,6 +127,12 @@ class Settings(BaseSettings):
     BTC_LIVE_ORDER_MAX_WAIT_SECONDS: float = 20.0   # how long a resting limit order is allowed to wait for a fill before being cancelled
     BTC_LIVE_ORDER_POLL_SECONDS: float = 1.0
     BTC_LIVE_DAILY_LOSS_LIMIT: float = 20.0
+    # Real-money late-window executor (backend/core/btc_live_late_window.py). Needs BOTH BTC_LIVE_TRADING_ENABLED
+    # and the DB switch (python -m backend.core.live_switch on). DRY_RUN=True logs what it WOULD do and places nothing.
+    BTC_LIVE_DRY_RUN: bool = True
+    BTC_LIVE_MAX_SPEND_PER_WINDOW: float = 1.00   # price of the single contract + fee must not exceed this
+    BTC_LIVE_TOTAL_LOSS_LIMIT: float = 10.0       # halt (until manually reset) once net realized live loss reaches this
+    BTC_LIVE_LATE_WAIT_SECONDS: float = 6.0       # leave an unfilled order resting at most this long, then cancel
 
     class Config:
         env_file = ".env"

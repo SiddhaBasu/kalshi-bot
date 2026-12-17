@@ -530,6 +530,38 @@ async def btc_paper_signal_job():
         logger.exception("Full traceback for BTC paper signal error")
 
 
+async def btc_live_signal_job():
+    """Real-money late-window executor. Does nothing unless BOTH switches are on; dry-run unless explicitly turned off."""
+    if not settings.BTC_MARKET_ENABLED or not settings.BTC_LIVE_TRADING_ENABLED:
+        return
+    try:
+        from backend.core.btc_live_late_window import generate_live_late_window_trade
+        await generate_live_late_window_trade()
+    except Exception as e:
+        logger.warning(f"BTC live signal error: {e}")
+        logger.exception("Full traceback for BTC live signal error")
+
+
+async def btc_live_settlement_job():
+    if not settings.BTC_MARKET_ENABLED or not settings.BTC_LIVE_TRADING_ENABLED or settings.BTC_LIVE_DRY_RUN:
+        return
+    try:
+        from backend.core.btc_live_late_window import report_settlements
+        await report_settlements()
+    except Exception as e:
+        logger.warning(f"BTC live settlement error: {e}")
+
+
+async def btc_live_daily_summary_job():
+    if not settings.BTC_MARKET_ENABLED or not settings.BTC_LIVE_TRADING_ENABLED:
+        return
+    try:
+        from backend.core.btc_live_late_window import daily_summary
+        await daily_summary()
+    except Exception as e:
+        logger.warning(f"BTC live daily summary error: {e}")
+
+
 async def btc_paper_settlement_job():
     """Settle any paper trades whose window has closed, against Kalshi's real result."""
     if not settings.BTC_MARKET_ENABLED or not settings.BTC_PAPER_TRADING_ENABLED:
@@ -896,6 +928,14 @@ def start_scheduler():
             replace_existing=True,
             max_instances=1,
         )
+
+    if settings.BTC_MARKET_ENABLED and settings.BTC_LIVE_TRADING_ENABLED:
+        scheduler.add_job(btc_live_signal_job, IntervalTrigger(seconds=settings.BTC_PAPER_SIGNAL_INTERVAL_SECONDS),
+                          id="btc_live_signal", replace_existing=True, max_instances=1)
+        scheduler.add_job(btc_live_settlement_job, IntervalTrigger(seconds=settings.BTC_PAPER_SETTLEMENT_INTERVAL_SECONDS),
+                          id="btc_live_settlement", replace_existing=True, max_instances=1)
+        scheduler.add_job(btc_live_daily_summary_job, "cron", hour=0, minute=5,
+                          id="btc_live_daily_summary", replace_existing=True, max_instances=1)
 
     if settings.BTC_MARKET_ENABLED and settings.BTC_PAPER_TRADING_ENABLED:
         scheduler.add_job(
