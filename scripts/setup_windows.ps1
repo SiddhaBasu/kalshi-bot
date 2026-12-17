@@ -4,7 +4,9 @@
 $ErrorActionPreference = "Stop"
 $repo   = "https://github.com/SiddhaBasu/kalshi-bot.git"
 $branch = "feature/btc-15m-market-module-kul1rk"
-$dir    = Join-Path $HOME "kalshi-bot"
+$dir    = if ($env:KALSHI_COLLECTOR_DIR) { $env:KALSHI_COLLECTOR_DIR } else { Join-Path $HOME "kalshi-collector" }
+# OneDrive-synced folders corrupt/lock SQLite files and choke on .git and .venv: refuse them.
+if ($dir -match "OneDrive") { Write-Host "Pick a folder OUTSIDE OneDrive (e.g. $HOME\kalshi-collector)." -ForegroundColor Red; exit 1 }
 
 function Need($name, $test, $wingetId) {
   if (& $test) { return }
