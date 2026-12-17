@@ -73,10 +73,21 @@ class Settings(BaseSettings):
     # those are set tiny in .env as a real-money safety cap for the weather bot
     # (SIMULATION_MODE=false there), which would make paper-trade sizes too small
     # to produce a meaningful PnL/Brier signal.
-    BTC_PAPER_TRADING_ENABLED: bool = False     # PAUSED 2026-12-17: no model beats the market on causal data (see docs/prediction-strategy.html). Re-enable once backend.research.signal_search shows a significant gain. Data pollers and retraining keep running.
+    BTC_PAPER_TRADING_ENABLED: bool = True      # re-enabled 2026-12-17 for the settlement-aware late-window strategy (BTC_PAPER_STRATEGY); the XGBoost strategy had no edge. Simulated only.
     BTC_PAPER_INITIAL_BANKROLL: float = 50.0    # user's real intended stake if this ever goes live -- still simulated only
     BTC_PAPER_MAX_TRADE_SIZE: float = 100.0     # effectively a no-op ceiling at this bankroll (Kelly never gets close); left as a safety cap
-    BTC_PAPER_SIGNAL_INTERVAL_SECONDS: int = 15
+    BTC_PAPER_SIGNAL_INTERVAL_SECONDS: int = 5
+    # Which strategy the paper trader runs: "late_window" (settlement-aware, final ~75 s) or "xgb"
+    # (the walk-forward classifier, which does NOT beat the market on causal data -- kept for research).
+    BTC_PAPER_STRATEGY: str = "late_window"
+    BTC_LATE_MAX_SECONDS: float = 75.0          # only look inside the last 75 s
+    BTC_LATE_MIN_SECONDS: float = 6.0           # leave time to actually fill
+    BTC_LATE_BASIS_STD_BPS: float = 3.0         # Coinbase-vs-BRTI uncertainty (~$13 at $45k), added to the model's spread
+    BTC_LATE_STALENESS_SECONDS: float = 2.0     # spot is ~1-2 s old by the time we act (measured: 1 Hz poll + ~1 s ticker age); added as variance
+    BTC_LATE_FILL_DELAY_SECONDS: float = 1.5    # paper fills use the book this long AFTER the decision (order latency / adverse selection)
+    BTC_LATE_MAX_TICK_AGE_SECONDS: float = 3.0  # skip if our newest tick is older than this
+    BTC_LATE_MIN_NET_EDGE: float = 0.05         # edge AFTER fee must be at least this (conservative: proxy price)
+    BTC_LATE_MAX_ENTRY_PRICE: float = 0.97      # extreme-priced favourites are the point here; still never > 97c
     # Fixed-contract mode: exactly ONE contract per 15-minute window instead of Kelly
     # sizing. A binary contract can lose at most its price + fee (< $1), so the real
     # protection is the cumulative loss cap: trading stops for the UTC day once

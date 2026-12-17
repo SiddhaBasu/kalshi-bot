@@ -510,7 +510,10 @@ async def btc_paper_signal_job():
     if not settings.BTC_MARKET_ENABLED or not settings.BTC_PAPER_TRADING_ENABLED:
         return
     try:
-        from backend.core.btc_paper_trading import generate_paper_trade
+        if settings.BTC_PAPER_STRATEGY == "late_window":
+            from backend.core.btc_late_window import generate_late_window_trade as generate_paper_trade
+        else:
+            from backend.core.btc_paper_trading import generate_paper_trade
         trade = await generate_paper_trade()
         if trade:
             log_event("trade",
@@ -532,6 +535,8 @@ async def btc_paper_settlement_job():
     if not settings.BTC_MARKET_ENABLED or not settings.BTC_PAPER_TRADING_ENABLED:
         return
     try:
+        from backend.core.btc_late_window import settle_late_window_signals
+        await settle_late_window_signals()
         from backend.core.btc_paper_trading import settle_paper_trades
         settled = await settle_paper_trades()
         if settled:

@@ -183,6 +183,28 @@ class KxBtcOrderbookSnapshot(Base):
     imbalance = Column(Float, nullable=True)  # (yes_bid_qty - no_bid_qty)/total across full depth -- see orderbook.book_imbalance()
 
 
+class BtcLateWindowSignal(Base):
+    """Every evaluation of the settlement-aware late-window strategy, traded or not, so the idea can be
+    scored on ALL windows (counterfactual P&L) without needing to have actually traded each one."""
+    __tablename__ = "btc_late_window_signals"
+
+    id = Column(Integer, primary_key=True, index=True)
+    ticker = Column(String, index=True)
+    timestamp = Column(DateTime, default=datetime.utcnow, index=True)
+    seconds_remaining = Column(Float)
+    strike = Column(Float)
+    spot = Column(Float)
+    known_avg = Column(Float, nullable=True)     # mean of the ticks already inside the settlement minute
+    sigma_rel = Column(Float)                    # per-second relative vol used
+    fair_yes = Column(Float)                     # settlement-aware P(avg >= strike)
+    yes_ask = Column(Float, nullable=True)
+    no_ask = Column(Float, nullable=True)
+    best_side = Column(String, nullable=True)
+    net_edge = Column(Float, nullable=True)      # edge of best side after Kalshi fee
+    traded = Column(Boolean, default=False)
+    result = Column(String, nullable=True)       # filled at settlement: "yes"/"no"
+
+
 class BtcPaperTrade(Base):
     """Simulated (paper) trade on a KXBTC15M window, sized/directed by the trained model. Never a real order."""
     __tablename__ = "btc_paper_trades"
