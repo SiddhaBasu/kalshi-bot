@@ -4,9 +4,12 @@ Control the real-money kill switch.   python -m backend.core.live_switch status|
   status : show every flag that decides whether a real order can be placed
   on     : turn the DB switch ON (asks you to type a confirmation)
   off    : turn it OFF immediately
+  ping   : send a test message to your Discord webhook (places nothing)
+  balance: read-only check that your Kalshi API key works (places nothing)
   reset  : clear a HALT. The $ total-loss limit is cumulative, so if you reset without raising
            BTC_LIVE_TOTAL_LOSS_LIMIT it will simply halt again.
 """
+import asyncio
 import sys
 
 from backend.config import settings
@@ -16,6 +19,21 @@ from backend.core.btc_live_trading import _get_or_create_state
 
 def main(argv):
     cmd = argv[1] if len(argv) > 1 else "status"
+    if cmd == "ping":
+        from backend.core.notify import notify
+        if not settings.DISCORD_WEBHOOK_URL:
+            print("DISCORD_WEBHOOK_URL is not set in .env")
+            return
+        asyncio.run(notify("Test message", "Discord reporting works. No trading has happened."))
+        print("Sent. Check your Discord channel.")
+        return
+    if cmd == "balance":
+        from backend.core.btc_live_trading import get_available_balance_usd
+        try:
+            print(f"Kalshi key works. Available balance: ${asyncio.run(get_available_balance_usd()):.2f}")
+        except Exception as e:
+            print(f"Could not read the balance: {e}")
+        return
     init_db()
     db = SessionLocal()
     try:

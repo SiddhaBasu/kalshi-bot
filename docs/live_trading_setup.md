@@ -24,5 +24,6 @@
 6. To go live: set `BTC_LIVE_DRY_RUN=false`, run `python -m backend.core.live_switch on`, then `python -m backend.core.live_switch status` and confirm it says `REAL ORDERS CAN BE PLACED`. Restart.
 
 ## Kill switch
+- Test first: `live_switch ping` (Discord) and `live_switch balance` (Kalshi key, read-only).
 - Instant: `python -m backend.core.live_switch off` (read every 5 s).
 - Or set `BTC_LIVE_TRADING_ENABLED=false` and restart. Or delete the API key in Kalshi.
