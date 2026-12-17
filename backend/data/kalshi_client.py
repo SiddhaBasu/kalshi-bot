@@ -1,4 +1,4 @@
-"""Kalshi API client with RSA-PSS signature authentication."""
+"""Kalshi API client with RSA-PSS or Ed25519 signature authentication."""
 import asyncio
 import base64
 import logging
@@ -10,7 +10,7 @@ from typing import Any, Dict, Optional
 
 import httpx
 from cryptography.hazmat.primitives import hashes, serialization
-from cryptography.hazmat.primitives.asymmetric import padding
+from cryptography.hazmat.primitives.asymmetric import ed25519, padding, rsa
 
 from backend.config import settings
 
@@ -40,11 +40,10 @@ class KalshiClient:
             raise ValueError("KALSHI_PRIVATE_KEY_PATH not configured")
         pem_data = Path(key_path).expanduser().read_bytes()
         key = serialization.load_pem_private_key(pem_data, password=None)
-        if not hasattr(key, "key_size") or "RSA" not in type(key).__name__:
+        if not isinstance(key, (rsa.RSAPrivateKey, ed25519.Ed25519PrivateKey)):
             raise ValueError(
-                f"{key_path} holds a {type(key).__name__}, but Kalshi API keys are "
-                "RSA. Use the private key Kalshi generated for you (Account -> API "
-                "keys -> Create key), not another key."
+                f"{key_path} holds a {type(key).__name__}; Kalshi supports RSA and "
+                "Ed25519 API keys only."
             )
         self._private_key = key
         return self._private_key
@@ -59,14 +58,18 @@ class KalshiClient:
         message = f"{timestamp_ms}{method.upper()}{full_path}"
 
         private_key = self._load_private_key()
-        signature = private_key.sign(
-            message.encode("utf-8"),
-            padding.PSS(
-                mgf=padding.MGF1(hashes.SHA256()),
-                salt_length=padding.PSS.MAX_LENGTH,
-            ),
-            hashes.SHA256(),
-        )
+        if isinstance(private_key, ed25519.Ed25519PrivateKey):
+            # Ed25519 keys sign the message directly (no padding or hash arguments).
+            signature = private_key.sign(message.encode("utf-8"))
+        else:
+            signature = private_key.sign(
+                message.encode("utf-8"),
+                padding.PSS(
+                    mgf=padding.MGF1(hashes.SHA256()),
+                    salt_length=padding.PSS.MAX_LENGTH,
+                ),
+                hashes.SHA256(),
+            )
 
         return {
             "KALSHI-ACCESS-KEY": settings.KALSHI_API_KEY_ID,
