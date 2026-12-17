@@ -73,7 +73,7 @@ class Settings(BaseSettings):
     # those are set tiny in .env as a real-money safety cap for the weather bot
     # (SIMULATION_MODE=false there), which would make paper-trade sizes too small
     # to produce a meaningful PnL/Brier signal.
-    BTC_PAPER_TRADING_ENABLED: bool = True
+    BTC_PAPER_TRADING_ENABLED: bool = False     # PAUSED 2026-12-17: no model beats the market on causal data (see docs/prediction-strategy.html). Re-enable once backend.research.signal_search shows a significant gain. Data pollers and retraining keep running.
     BTC_PAPER_INITIAL_BANKROLL: float = 50.0    # user's real intended stake if this ever goes live -- still simulated only
     BTC_PAPER_MAX_TRADE_SIZE: float = 100.0     # effectively a no-op ceiling at this bankroll (Kelly never gets close); left as a safety cap
     BTC_PAPER_SIGNAL_INTERVAL_SECONDS: int = 15
