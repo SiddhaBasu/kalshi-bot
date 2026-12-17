@@ -79,7 +79,7 @@ code{background:var(--card);padding:1px 5px;border-radius:4px;font-size:13px}
 </table>
 
 <h2>3. Paper-trading mode: one contract per 15 minutes, capped loss</h2>
-<div class="note"><b>Status: specified, not built yet.</b> The existing paper trader sizes with fractional Kelly on a $50 simulated bankroll. The mode below replaces sizing with a fixed one contract. I'll implement it after the data audit, so the first paper results aren't produced by an unvetted model.</div>
+<div class="note ok"><b>Status: built, paper only.</b> Controlled by <code>BTC_PAPER_FIXED_CONTRACT_MODE</code>, <code>BTC_PAPER_SESSION_LOSS_CAP</code> ($3 default) and <code>BTC_PAPER_MIN_NET_EDGE</code> (4% after fee). The cap is per UTC day and counts the worst case of any open trade plus the new one, so the day cannot go below the cap even if everything open loses. It still runs on the unaudited model, so treat early results as exploratory.</div>
 <figure>
 <svg viewBox="0 0 1000 250" role="img" aria-label="Per-window decision flow: model edge gate, price cap, fill simulation, one contract, then a cumulative loss stop">
 <defs><marker id="b" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="currentColor"/></marker></defs>

@@ -291,6 +291,20 @@ def _kelly_size(model_prob: float, entry_price: float, bankroll: float) -> float
     return min(raw, settings.BTC_PAPER_MAX_TRADE_SIZE)
 
 
+def _loss_cap_allows(db, new_trade_risk: float) -> bool:
+    """
+    Fixed-contract mode safety: allow the new trade only if, even if it AND every
+    still-open trade lose, today's (UTC) net P&L stays at or above -SESSION_LOSS_CAP.
+    A trade's worst case is its cost + fee (a binary contract can't lose more).
+    """
+    day_start = datetime.utcnow().replace(hour=0, minute=0, second=0, microsecond=0)
+    todays = db.query(BtcPaperTrade).filter(BtcPaperTrade.entry_time >= day_start).all()
+    realized = sum(t.pnl for t in todays if t.settled and t.pnl is not None)
+    open_risk = sum((t.size or 0.0) + (t.fee or 0.0) for t in todays if not t.settled)
+    worst_case = realized - open_risk - new_trade_risk
+    return worst_case >= -settings.BTC_PAPER_SESSION_LOSS_CAP
+
+
 async def generate_paper_trade() -> Optional[dict]:
     """If the current window shows a real edge (per the trained model) and hasn't been traded yet, journal a simulated trade."""
     model = _load_model()
@@ -346,8 +360,9 @@ async def generate_paper_trade() -> Optional[dict]:
             db.add(state)
             db.flush()
 
-        target_size = _kelly_size(model_prob, quoted_price, state.bankroll)
-        if target_size < 1.0:
+        fixed = settings.BTC_PAPER_FIXED_CONTRACT_MODE
+        target_size = quoted_price if fixed else _kelly_size(model_prob, quoted_price, state.bankroll)
+        if not fixed and target_size < 1.0:
             return None
 
         # Fetch the CURRENT live book right before executing (this is where real
@@ -355,13 +370,17 @@ async def generate_paper_trade() -> Optional[dict]:
         # and this fresh call is reflected here) and simulate the actual
         # volume-weighted fill for target_size dollars, instead of assuming the
         # naive top-of-book quote holds at any size.
-        fill = await orderbook.get_realistic_fill(ctx["ticker"], direction, target_size)
+        if fixed:
+            # Exactly one contract, or no trade -- never a partial/shrunk fill.
+            fill = await orderbook.get_realistic_contract_fill(ctx["ticker"], direction, 1.0)
+        else:
+            fill = await orderbook.get_realistic_fill(ctx["ticker"], direction, target_size)
         if fill is None or fill["avg_price"] is None:
             return None
 
         entry_price = fill["avg_price"]
         size = fill["filled_notional"]  # may be less than target_size if the book couldn't fully absorb it
-        if size < 1.0:
+        if not fixed and size < 1.0:
             return None
 
         # Re-validate against the REAL fill price, not the stale quote -- if
@@ -374,6 +393,16 @@ async def generate_paper_trade() -> Optional[dict]:
 
         contracts = fill["contracts"]
         fee = trade_fee(contracts, entry_price)
+
+        if fixed:
+            # Net-of-cost gate: the edge must still clear a margin AFTER the fee, and the
+            # day's cumulative worst-case loss (open trades + this one) must stay inside the cap.
+            net_edge = edge_realized - fee / contracts
+            if net_edge < settings.BTC_PAPER_MIN_NET_EDGE:
+                return None
+            if not _loss_cap_allows(db, size + fee):
+                logger.debug(f"PAPER: loss cap ${settings.BTC_PAPER_SESSION_LOSS_CAP:.2f} reached for today (UTC); skipping {ctx['ticker']}")
+                return None
 
         # Informational only -- NOT fed to the model yet, just recorded so
         # enough history accumulates to eventually add them as real features.

@@ -141,6 +141,43 @@ async def get_taker_buy_sell_ratio(ticker: str) -> Optional[float]:
     return (yes_count - no_count) / total
 
 
+def simulate_contract_fill(ask_ladder: List[Tuple[float, float]], contracts: float = 1.0) -> Optional[dict]:
+    """
+    Price an exact number of contracts by walking the ask ladder. Returns None if
+    the book can't absorb them (so a fixed-size trade is skipped, never shrunk).
+    """
+    remaining = contracts
+    cost = 0.0
+    for price, size in ask_ladder:
+        if price <= 0 or remaining <= 1e-9:
+            continue
+        take = min(size, remaining)
+        cost += take * price
+        remaining -= take
+    if remaining > 1e-9:
+        return None
+    return {
+        "avg_price": cost / contracts,
+        "filled_notional": round(cost, 6),
+        "contracts": contracts,
+        "fully_filled": True,
+        "best_price": ask_ladder[0][0],
+    }
+
+
+async def get_realistic_contract_fill(ticker: str, direction: str, contracts: float = 1.0) -> Optional[dict]:
+    """Fresh live book, then the real cost of exactly `contracts` on `direction` ("yes" or "no")."""
+    try:
+        ladders = await get_ask_ladders(ticker)
+    except Exception as e:
+        logger.debug(f"Orderbook fetch failed for {ticker}: {e}")
+        return None
+    ladder = ladders["yes_asks"] if direction == "yes" else ladders["no_asks"]
+    if not ladder:
+        return None
+    return simulate_contract_fill(ladder, contracts)
+
+
 async def get_realistic_fill(ticker: str, direction: str, target_notional: float) -> Optional[dict]:
     """
     Fetches the CURRENT live book (a fresh API call, made right before

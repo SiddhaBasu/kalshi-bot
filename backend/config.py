@@ -77,6 +77,14 @@ class Settings(BaseSettings):
     BTC_PAPER_INITIAL_BANKROLL: float = 50.0    # user's real intended stake if this ever goes live -- still simulated only
     BTC_PAPER_MAX_TRADE_SIZE: float = 100.0     # effectively a no-op ceiling at this bankroll (Kelly never gets close); left as a safety cap
     BTC_PAPER_SIGNAL_INTERVAL_SECONDS: int = 15
+    # Fixed-contract mode: exactly ONE contract per 15-minute window instead of Kelly
+    # sizing. A binary contract can lose at most its price + fee (< $1), so the real
+    # protection is the cumulative loss cap: trading stops for the UTC day once
+    # (realized net P&L today) minus (worst case of open + the new trade) would fall
+    # below -BTC_PAPER_SESSION_LOSS_CAP. Intended range $2-$4.
+    BTC_PAPER_FIXED_CONTRACT_MODE: bool = True
+    BTC_PAPER_SESSION_LOSS_CAP: float = 3.0
+    BTC_PAPER_MIN_NET_EDGE: float = 0.04        # edge AFTER the per-contract fee must still be at least this
     # Entries were clustering in the first ~30s of every window (edges are
     # structurally biggest right at open, since vol ~ sigma*sqrt(seconds_remaining)
     # gives the most room to disagree with the market when there's the most time
