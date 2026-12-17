@@ -74,7 +74,11 @@ class KalshiClient:
         limiting is visible instead of surfacing as an opaque exception."""
         url = f"{BASE_URL}{path}"
         for attempt in range(_MAX_RATE_LIMIT_RETRIES + 1):
-            headers = self._sign_request(method, path)
+            if method.upper() == "GET" and not settings.KALSHI_PRIVATE_KEY_PATH:
+                # Market-data GETs are public on Kalshi; only trading/portfolio calls need a key.
+                headers = {"Content-Type": "application/json"}
+            else:
+                headers = self._sign_request(method, path)
             async with httpx.AsyncClient(timeout=15.0) as client:
                 response = await client.request(method, url, headers=headers, **kwargs)
             if response.status_code != 429:

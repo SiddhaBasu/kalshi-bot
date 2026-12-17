@@ -2,6 +2,8 @@ import { useEffect, useRef } from 'react'
 import { createChart, CrosshairMode, type IChartApi, type ISeriesApi, type IPriceLine, type SeriesMarker, type Time } from 'lightweight-charts'
 import type { BtcCandle } from '../types'
 import { detectPatterns } from '../utils/candlePatterns'
+
+const MAX_LABELED_MARKERS = 40
 import { dedupeByTime } from '../utils/dedupeByTime'
 
 const PATTERN_COLORS: Record<string, string> = {
@@ -95,7 +97,8 @@ export function BtcCandlestickChart({ candles, showPatterns = true, viewKey, tar
         position: p.bullish ? 'belowBar' : 'aboveBar',
         color: PATTERN_COLORS[p.pattern] ?? '#787b86',
         shape: p.bullish ? 'arrowUp' : 'arrowDown',
-        text: p.pattern,
+        // Text labels only when sparse enough to read; dense views get arrows only.
+        text: patterns.length <= MAX_LABELED_MARKERS ? p.pattern : '',
       }))
       candleSeriesRef.current.setMarkers(markers)
     } else {
