@@ -1,0 +1,116 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>KXBTC15M Bot: System Architecture</title>
+<meta name="claude:search" content="Architecture diagram and explanation of a Bitcoin 15-minute Kalshi prediction-market trading system: data sources, pollers, database, model training, paper trader and the charting UI. Read-only explainer with a flow diagram and a paper-trading safety spec.">
+<style>
+:root{--bg:#fff;--fg:#131722;--mut:#5d6472;--line:#c9cfdb;--card:#f5f7fa;--acc:#2962ff;--grn:#089981;--amb:#d97706}
+@media(prefers-color-scheme:dark){:root{--bg:#14171f;--fg:#e6e9f0;--mut:#9aa3b5;--line:#3a4152;--card:#1d212c;--acc:#6e97ff;--grn:#2fc4a8;--amb:#f0a73a}}
+body{margin:0;background:var(--bg);color:var(--fg);font:15px/1.6 -apple-system,Segoe UI,Roboto,sans-serif}
+main{max-width:1040px;margin:0 auto;padding:32px 20px 80px}
+h1{font-size:28px;margin:0 0 6px}h2{margin:40px 0 10px;font-size:20px;border-top:1px solid var(--line);padding-top:24px}
+.sub{color:var(--mut);margin:0 0 24px}
+figure{margin:16px 0;background:var(--card);border:1px solid var(--line);border-radius:10px;padding:12px}
+figure svg{width:100%;height:auto;display:block;color:var(--fg)}figcaption{color:var(--mut);font-size:13px;margin-top:8px}
+table{border-collapse:collapse;width:100%;font-size:14px}td,th{border:1px solid var(--line);padding:6px 10px;text-align:left;vertical-align:top}th{background:var(--card)}
+code{background:var(--card);padding:1px 5px;border-radius:4px;font-size:13px}
+.note{border-left:4px solid var(--amb);background:var(--card);padding:10px 14px;border-radius:0 8px 8px 0}
+.ok{border-left-color:var(--grn)}
+</style></head><body><main>
+<h1>KXBTC15M Bot: System Architecture</h1>
+<p class="sub">How data flows from Coinbase and Kalshi, through storage and the model, to paper trades and the charts. Everything here is read-only or simulated; no real orders are placed.</p>
+
+<h2>1. The whole system on one page</h2>
+<figure>
+<svg viewBox="0 0 1000 560" role="img" aria-label="Data flows from Coinbase and Kalshi into scheduled pollers, a SQLite database, then a trainer and paper trader, and finally an API feeding the React UI">
+<defs><marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="currentColor"/></marker></defs>
+<g font-size="12" fill="currentColor" stroke="currentColor" stroke-width="1.3">
+<text x="10" y="18" font-weight="700" stroke="none">1 · External data</text>
+<text x="255" y="18" font-weight="700" stroke="none">2 · Scheduled jobs</text>
+<text x="500" y="18" font-weight="700" stroke="none">3 · Storage (SQLite)</text>
+<text x="745" y="18" font-weight="700" stroke="none">4 · Models and trading</text>
+
+<rect x="10" y="30" width="190" height="70" rx="8" fill="none"/><text x="20" y="52" stroke="none" font-weight="700">Coinbase (public)</text><text x="20" y="70" stroke="none">1 Hz ticker, 1m / 1h</text><text x="20" y="86" stroke="none">OHLCV candles</text>
+<rect x="10" y="125" width="190" height="86" rx="8" fill="none"/><text x="20" y="147" stroke="none" font-weight="700">Kalshi (public GETs)</text><text x="20" y="165" stroke="none">markets, strike, YES bid/ask</text><text x="20" y="181" stroke="none">candlestick history</text><text x="20" y="197" stroke="none">orderbook depth, settlements</text>
+<rect x="10" y="236" width="190" height="52" rx="8" fill="none"/><text x="20" y="258" stroke="none" font-weight="700">Derivatives (info only)</text><text x="20" y="276" stroke="none">funding rate</text>
+
+<rect x="255" y="30" width="190" height="60" rx="8" fill="none"/><text x="265" y="52" stroke="none" font-weight="700">btc_ticker_poll · 1 Hz</text><text x="265" y="70" stroke="none">spot price + forming candle</text>
+<rect x="255" y="102" width="190" height="60" rx="8" fill="none"/><text x="265" y="124" stroke="none" font-weight="700">btc_poll · market snapshot</text><text x="265" y="142" stroke="none">strike, YES quotes, 1 Hz</text>
+<rect x="255" y="174" width="190" height="60" rx="8" fill="none"/><text x="265" y="196" stroke="none" font-weight="700">btc_orderbook_poll</text><text x="265" y="214" stroke="none">depth for fill simulation</text>
+<rect x="255" y="246" width="190" height="60" rx="8" fill="none"/><text x="265" y="268" stroke="none" font-weight="700">btc_history_refresh</text><text x="265" y="286" stroke="none">backfill settled windows</text>
+
+<rect x="500" y="30" width="190" height="52" rx="8" fill="none"/><text x="510" y="52" stroke="none" font-weight="700">btc_candles</text><text x="510" y="70" stroke="none">Coinbase OHLCV</text>
+<rect x="500" y="94" width="190" height="52" rx="8" fill="none"/><text x="510" y="116" stroke="none" font-weight="700">kxbtc_snapshots</text><text x="510" y="134" stroke="none">1 Hz YES quotes + spot</text>
+<rect x="500" y="158" width="190" height="52" rx="8" fill="none"/><text x="510" y="180" stroke="none" font-weight="700">kxbtc_candles</text><text x="510" y="198" stroke="none">real Kalshi OHLC history</text>
+<rect x="500" y="222" width="190" height="52" rx="8" fill="none"/><text x="510" y="244" stroke="none" font-weight="700">kxbtc_orderbook_snapshots</text><text x="510" y="262" stroke="none">ladder depth</text>
+<rect x="500" y="286" width="190" height="52" rx="8" fill="none" stroke="var(--grn)"/><text x="510" y="308" stroke="none" font-weight="700">btc_paper_trades</text><text x="510" y="326" stroke="none">journal + outcomes</text>
+
+<rect x="745" y="30" width="245" height="86" rx="8" fill="none" stroke="var(--acc)"/><text x="755" y="52" stroke="none" font-weight="700">Trainer · every 6 h</text><text x="755" y="70" stroke="none">features + settlement labels</text><text x="755" y="86" stroke="none">walk-forward XGBoost, Platt calib.</text><text x="755" y="102" stroke="none">writes model artifact</text>
+<rect x="745" y="140" width="245" height="52" rx="8" fill="none"/><text x="755" y="162" stroke="none" font-weight="700">Model artifact</text><text x="755" y="180" stroke="none">kxbtc15m_xgb.json + calibration</text>
+<rect x="745" y="216" width="245" height="100" rx="8" fill="none" stroke="var(--grn)"/><text x="755" y="238" stroke="none" font-weight="700">Paper trader · every 15 s</text><text x="755" y="256" stroke="none">live features, edge gate, fee, fill sim,</text><text x="755" y="272" stroke="none">1-contract size, loss-cap stop</text><text x="755" y="294" stroke="none" font-weight="700">Settler · every 60 s</text><text x="755" y="310" stroke="none">grades windows after close</text>
+
+<rect x="500" y="400" width="490" height="50" rx="8" fill="none"/><text x="512" y="422" stroke="none" font-weight="700">FastAPI  /api/btc/*</text><text x="512" y="440" stroke="none">candles · market · history · kalshi-candles · signal</text>
+<rect x="500" y="480" width="490" height="62" rx="8" fill="none" stroke="var(--acc)"/><text x="512" y="502" stroke="none" font-weight="700">React UI · 4-panel TradingView-style grid</text><text x="512" y="520" stroke="none">Coinbase candles · BTC vs target · Kalshi YES OHLC · probability</text><text x="512" y="535" stroke="none">1 Hz refetch, zoom and pan preserved</text>
+
+<g fill="none" marker-end="url(#a)">
+<path d="M200 65 H255"/><path d="M200 165 H228 V132 H255"/><path d="M200 175 H228 V204 H255"/><path d="M200 190 H228 V276 H255"/>
+<path d="M445 60 H500"/><path d="M445 132 H500 V120"/><path d="M445 204 H480 V234 H500"/><path d="M445 276 H470 V184 H500"/>
+<path d="M690 56 H745 V70" stroke-dasharray="0"/>
+<path d="M690 120 H720 V76 H745"/>
+<path d="M690 184 H720 V90 H745"/>
+<path d="M867 116 V140"/><path d="M867 192 V216"/>
+<path d="M745 270 H715 V312 H690"/>
+<path d="M595 338 V400"/><path d="M595 450 V480"/>
+</g>
+</g></svg>
+<figcaption>Data flows left to right. Pollers write raw observations; the trainer and paper trader only read from storage and the saved model, so a failed poll can't corrupt a decision.</figcaption>
+</figure>
+
+<h2>2. Components and what each one owns</h2>
+<table>
+<tr><th>Layer</th><th>Code</th><th>Responsibility</th></tr>
+<tr><td>Candles</td><td><code>backend/btcmarket/candles.py</code></td><td>Coinbase 1 Hz ticker, 1m/1h OHLCV, cached and upserted so gaps are backfilled.</td></tr>
+<tr><td>Kalshi market</td><td><code>kalshi_poll.py</code>, <code>kalshi_history.py</code></td><td>Current KXBTC15M window, strike, YES bid/ask snapshots, and real settled-window candlesticks for backfill.</td></tr>
+<tr><td>Orderbook</td><td><code>orderbook.py</code></td><td>Depth ladders, realistic volume-weighted fills, imbalance, taker ratio.</td></tr>
+<tr><td>Fees</td><td><code>fees.py</code></td><td>Kalshi fee: <code>ceil(0.07 · n · p · (1−p))</code> in cents, charged at execution.</td></tr>
+<tr><td>Model</td><td><code>model.py</code>, <code>core/btc_model_training.py</code></td><td>Closed-form GBM baseline plus walk-forward XGBoost with calibration. See the strategy page.</td></tr>
+<tr><td>Trading</td><td><code>core/btc_paper_trading.py</code></td><td>Edge gate, fill simulation, journaling, settlement, reporting. Live trading is a separate, off-by-default switch.</td></tr>
+<tr><td>Scheduler</td><td><code>core/scheduler.py</code></td><td>All the jobs above, each wrapped in throttled error logging so one bad poll doesn't spam or crash.</td></tr>
+<tr><td>API / UI</td><td><code>api/btc_routes.py</code>, <code>frontend/</code></td><td>Read-only endpoints and the 4-panel chart view.</td></tr>
+</table>
+
+<h2>3. Paper-trading mode: one contract per 15 minutes, capped loss</h2>
+<div class="note"><b>Status: specified, not built yet.</b> The existing paper trader sizes with fractional Kelly on a $50 simulated bankroll. The mode below replaces sizing with a fixed one contract. I'll implement it after the data audit, so the first paper results aren't produced by an unvetted model.</div>
+<figure>
+<svg viewBox="0 0 1000 250" role="img" aria-label="Per-window decision flow: model edge gate, price cap, fill simulation, one contract, then a cumulative loss stop">
+<defs><marker id="b" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="currentColor"/></marker></defs>
+<g font-size="12" fill="currentColor" stroke="currentColor" stroke-width="1.3">
+<rect x="10" y="40" width="150" height="70" rx="8" fill="none"/><text x="20" y="62" stroke="none" font-weight="700">New 15-min window</text><text x="20" y="80" stroke="none">one decision max</text><text x="20" y="96" stroke="none">per window</text>
+<rect x="190" y="40" width="150" height="70" rx="8" fill="none"/><text x="200" y="62" stroke="none" font-weight="700">Loss-cap check</text><text x="200" y="80" stroke="none">cumulative loss</text><text x="200" y="96" stroke="none">&lt; cap ($3 default)?</text>
+<rect x="370" y="40" width="150" height="70" rx="8" fill="none"/><text x="380" y="62" stroke="none" font-weight="700">Edge gate</text><text x="380" y="80" stroke="none">calibrated prob vs mid</text><text x="380" y="96" stroke="none">gap ≥ edge + fee</text>
+<rect x="550" y="40" width="150" height="70" rx="8" fill="none"/><text x="560" y="62" stroke="none" font-weight="700">Fill simulation</text><text x="560" y="80" stroke="none">walk the real book</text><text x="560" y="96" stroke="none">for 1 contract</text>
+<rect x="730" y="40" width="130" height="70" rx="8" fill="none" stroke="var(--grn)"/><text x="740" y="62" stroke="none" font-weight="700">Buy 1 contract</text><text x="740" y="80" stroke="none">YES or NO,</text><text x="740" y="96" stroke="none">pay price + fee</text>
+<rect x="885" y="40" width="105" height="70" rx="8" fill="none"/><text x="893" y="62" stroke="none" font-weight="700">Settle</text><text x="893" y="80" stroke="none">+$(1−p) or</text><text x="893" y="96" stroke="none">−p, minus fee</text>
+<g fill="none" marker-end="url(#b)"><path d="M160 75 H190"/><path d="M340 75 H370"/><path d="M520 75 H550"/><path d="M700 75 H730"/><path d="M860 75 H885"/></g>
+<text x="190" y="150" stroke="none" fill="var(--amb)">cap reached → stop trading for the session</text>
+<text x="370" y="170" stroke="none" fill="var(--amb)">no edge → skip window (no trade is fine)</text>
+<text x="550" y="190" stroke="none" fill="var(--amb)">fill worse than gate → skip</text>
+</g></svg>
+<figcaption>Each decision can only lose what the single contract cost. The cumulative stop is what enforces the $2–4 ceiling.</figcaption>
+</figure>
+<table>
+<tr><th>Rule</th><th>Value</th><th>Why</th></tr>
+<tr><td>Contracts per window</td><td>1, at most one trade per 15-minute window</td><td>Removes Kelly sizing as a variable; makes P&amp;L comparable trade to trade.</td></tr>
+<tr><td>Worst single trade</td><td>entry price + fee, always under $1</td><td>A binary contract can't lose more than it cost. Capping entry price (e.g. ≤ 85¢) also caps the worst single loss near $0.85.</td></tr>
+<tr><td>Session loss cap</td><td>$3 default, configurable $2–$4</td><td>Stops trading after cumulative net loss reaches the cap, so the account can't bleed past it.</td></tr>
+<tr><td>Skipped windows</td><td>allowed and expected</td><td>Trading every window would force trades with no edge; the point is to trade only when the gate passes.</td></tr>
+</table>
+<p>A cap of $3 only bounds the loss within one session. A sequence of cap-sized losses across many sessions can still add up, so the report tracks lifetime P&amp;L as well, and the go/no-go call is based on that, not on one session.</p>
+
+<h2>4. Safety boundaries</h2>
+<div class="note ok">Kalshi market-data calls are unsigned public GETs. Order endpoints (POST/DELETE) still require an RSA key, which is not configured here, and live trading sits behind two independent switches (<code>BTC_LIVE_TRADING_ENABLED</code> and a DB kill switch), both off. Nothing in this pipeline can place a real order today.</div>
+<h2>5. Known limits</h2>
+<ul>
+<li>Kalshi settles on CF Benchmarks' BRTI index, which has no free feed. Coinbase spot is a proxy, so small settlement disagreements are unavoidable.</li>
+<li>Historical Kalshi prices come from candle closes, not executable bid/ask, so backtest fills are optimistic until the live orderbook history accumulates.</li>
+</ul>
+</main></body></html>

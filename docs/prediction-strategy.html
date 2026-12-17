@@ -1,0 +1,117 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>KXBTC15M Bot: Prediction Strategy and How It Was Built</title>
+<meta name="claude:search" content="Explainer of how a Bitcoin 15-minute binary-market probability model works and was built: the question being predicted, features, a closed-form baseline, XGBoost with walk-forward validation, calibration, edge gating and fees, with honest caveats about what is unverified.">
+<style>
+:root{--bg:#fff;--fg:#131722;--mut:#5d6472;--line:#c9cfdb;--card:#f5f7fa;--acc:#2962ff;--grn:#089981;--amb:#d97706;--red:#d33}
+@media(prefers-color-scheme:dark){:root{--bg:#14171f;--fg:#e6e9f0;--mut:#9aa3b5;--line:#3a4152;--card:#1d212c;--acc:#6e97ff;--grn:#2fc4a8;--amb:#f0a73a;--red:#ff6b6b}}
+body{margin:0;background:var(--bg);color:var(--fg);font:15px/1.6 -apple-system,Segoe UI,Roboto,sans-serif}
+main{max-width:1040px;margin:0 auto;padding:32px 20px 80px}
+h1{font-size:28px;margin:0 0 6px}h2{margin:40px 0 10px;font-size:20px;border-top:1px solid var(--line);padding-top:24px}
+.sub{color:var(--mut);margin:0 0 24px}
+figure{margin:16px 0;background:var(--card);border:1px solid var(--line);border-radius:10px;padding:12px}
+figure svg{width:100%;height:auto;display:block;color:var(--fg)}figcaption{color:var(--mut);font-size:13px;margin-top:8px}
+table{border-collapse:collapse;width:100%;font-size:14px}td,th{border:1px solid var(--line);padding:6px 10px;text-align:left;vertical-align:top}th{background:var(--card)}
+code{background:var(--card);padding:1px 5px;border-radius:4px;font-size:13px}
+.note{border-left:4px solid var(--amb);background:var(--card);padding:10px 14px;border-radius:0 8px 8px 0}
+.eq{font-family:ui-monospace,Menlo,monospace;background:var(--card);border:1px solid var(--line);border-radius:8px;padding:10px 14px;display:block;margin:10px 0}
+</style></head><body><main>
+<h1>Prediction Strategy and How It Was Built</h1>
+<p class="sub">What the model predicts, the inputs it uses, how it was trained and validated, and what is not yet proven.</p>
+
+<h2>1. What is being predicted</h2>
+<p>Every 15 minutes Kalshi opens a market: <i>"Will BTC be at or above the strike when this window closes?"</i> The strike is BTC's price at the window start; settlement uses the average of the last 60 seconds of the CF Benchmarks BRTI index. A YES contract pays $1 if so, $0 if not, so its price is the market's probability.</p>
+<p>The model does <b>not</b> forecast the BTC price. It outputs <code>P(YES)</code>, a number in [0, 1], at a given moment inside the window, and the strategy compares it to the market's price.</p>
+
+<h2>2. The strategy in one picture</h2>
+<figure>
+<svg viewBox="0 0 1000 330" role="img" aria-label="Pipeline: candles and quotes become features, a GBM prior and XGBoost produce a probability, calibration corrects it, and an edge and fee gate decides whether to trade">
+<defs><marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="currentColor"/></marker></defs>
+<g font-size="12" fill="currentColor" stroke="currentColor" stroke-width="1.3">
+<rect x="10" y="30" width="150" height="130" rx="8" fill="none"/><text x="20" y="52" stroke="none" font-weight="700">Inputs (live)</text><text x="20" y="72" stroke="none">spot price, 1m/1h candles</text><text x="20" y="90" stroke="none">strike, time left</text><text x="20" y="108" stroke="none">YES quotes, quote age</text><text x="20" y="126" stroke="none">orderbook depth</text><text x="20" y="144" stroke="none">recent settled windows</text>
+<rect x="195" y="30" width="150" height="130" rx="8" fill="none"/><text x="205" y="52" stroke="none" font-weight="700">23 features</text><text x="205" y="72" stroke="none">distance to strike</text><text x="205" y="90" stroke="none">volatility, momentum</text><text x="205" y="108" stroke="none">RSI, MACD, Bollinger,</text><text x="205" y="124" stroke="none">VWAP deviation</text><text x="205" y="142" stroke="none">staleness, time of day</text>
+<rect x="380" y="30" width="170" height="58" rx="8" fill="none"/><text x="390" y="52" stroke="none" font-weight="700">A · GBM prior</text><text x="390" y="70" stroke="none">closed form, no learning</text>
+<rect x="380" y="102" width="170" height="58" rx="8" fill="none" stroke="var(--acc)"/><text x="390" y="124" stroke="none" font-weight="700">B · XGBoost</text><text x="390" y="142" stroke="none">learns corrections to A</text>
+<rect x="585" y="66" width="150" height="58" rx="8" fill="none"/><text x="595" y="88" stroke="none" font-weight="700">Calibration</text><text x="595" y="106" stroke="none">Platt + live recal.</text>
+<rect x="770" y="30" width="220" height="130" rx="8" fill="none" stroke="var(--grn)"/><text x="780" y="52" stroke="none" font-weight="700">Decision gate</text><text x="780" y="72" stroke="none">edge = |model − market mid|</text><text x="780" y="90" stroke="none">edge ≥ threshold (8%)</text><text x="780" y="108" stroke="none">price ≤ max entry price</text><text x="780" y="126" stroke="none">edge still holds at the</text><text x="780" y="142" stroke="none">simulated fill, after fee</text>
+<g fill="none" marker-end="url(#a)"><path d="M160 95 H195"/><path d="M345 70 H380"/><path d="M345 130 H380"/><path d="M550 59 H568 V86 H585"/><path d="M550 131 H568 V104 H585"/><path d="M735 95 H770"/></g>
+<text x="10" y="215" stroke="none" font-weight="700">Why two models?</text>
+<text x="10" y="236" stroke="none">A is the physics: with t seconds left and BTC a distance d from the strike, P(finish above) ≈ Φ(d / (σ·√t)).</text>
+<text x="10" y="254" stroke="none">B is trained on real settled windows to find where A and the market are systematically off, rather than re-learning the physics.</text>
+<text x="10" y="284" stroke="none" font-weight="700">What counts as a trade?</text>
+<text x="10" y="304" stroke="none">Only a model-vs-market disagreement larger than the fee and slippage. Most windows should produce no trade.</text>
+</g></svg>
+<figcaption>The model's job is to find mispricing in the market's own number, not to guess BTC's direction.</figcaption>
+</figure>
+<span class="eq">P(YES) ≈ Φ( ln(S / K) / (σ · √t) )   S = spot, K = strike, σ = realized vol per second, t = seconds remaining</span>
+<p>Candlestick patterns (doji, hammer, engulfing) are drawn on the charts but are not model inputs. Over 15 minutes, distance-to-strike and volatility carry most of the information; indicator features such as RSI, MACD, Bollinger %B and VWAP deviation are included and the ablation will show whether they earn their place.</p>
+
+<h2>3. The 23 features, grouped</h2>
+<table>
+<tr><th>Group</th><th>Features</th><th>Intuition</th></tr>
+<tr><td>Position vs. strike</td><td><code>distance_log</code>, <code>gbm_prob</code>, <code>seconds_remaining</code>, <code>elapsed_fraction</code></td><td>How far BTC must move and how much time it has. The dominant signal.</td></tr>
+<tr><td>Market state</td><td><code>yes_mid</code>, <code>spread</code></td><td>What the crowd currently believes and how liquid the book is.</td></tr>
+<tr><td>Volatility</td><td><code>realized_vol_per_second</code>, <code>h1_range_pct</code>, <code>path_efficiency_15m</code></td><td>How likely the strike is to be crossed from here.</td></tr>
+<tr><td>Momentum and volume</td><td><code>m1_ret_1m</code>, <code>m1_ret_5m</code>, <code>m1_vol_sum_5m/15m</code>, <code>h1_log_return</code></td><td>Short-term drift and participation (the volume-confirmation idea from the research notes).</td></tr>
+<tr><td>Technical indicators</td><td><code>rsi_14</code>, <code>macd_histogram_pct</code>, <code>bollinger_pct_b</code>, <code>vwap_deviation_60m</code></td><td>Mean-reversion and extension signals from the trading-manual strategies.</td></tr>
+<tr><td>Quote staleness</td><td><code>quote_age_seconds</code>, <code>btc_move_since_quote</code></td><td>Whether Kalshi's quote has lagged a recent spot move.</td></tr>
+<tr><td>Calendar / bias</td><td><code>hour_sin/cos</code>, <code>settlement_bias</code></td><td>Time-of-day volatility and recent gap between Coinbase and the settled outcome.</td></tr>
+</table>
+
+<h2>4. How it was built</h2>
+<figure>
+<svg viewBox="0 0 1000 250" role="img" aria-label="Walk-forward validation: five folds each train on all earlier windows and test on the next block, so the model is never scored on data it has seen">
+<g font-size="12" fill="currentColor" stroke="none">
+<text x="10" y="20" font-weight="700">Walk-forward folds over ~2,845 settled windows (60 days)</text>
+<g>
+<text x="10" y="58">Fold 1</text><rect x="70" y="44" width="60" height="22" fill="var(--acc)" opacity=".55"/><rect x="130" y="44" width="200" height="22" fill="var(--grn)" opacity=".7"/>
+<text x="10" y="92">Fold 2</text><rect x="70" y="78" width="130" height="22" fill="var(--acc)" opacity=".55"/><rect x="200" y="78" width="200" height="22" fill="var(--grn)" opacity=".7"/>
+<text x="10" y="126">Fold 3</text><rect x="70" y="112" width="200" height="22" fill="var(--acc)" opacity=".55"/><rect x="270" y="112" width="200" height="22" fill="var(--grn)" opacity=".7"/>
+<text x="10" y="160">Fold 4</text><rect x="70" y="146" width="270" height="22" fill="var(--acc)" opacity=".55"/><rect x="340" y="146" width="200" height="22" fill="var(--grn)" opacity=".7"/>
+<text x="10" y="194">Fold 5</text><rect x="70" y="180" width="340" height="22" fill="var(--acc)" opacity=".55"/><rect x="410" y="180" width="200" height="22" fill="var(--grn)" opacity=".7"/>
+</g>
+<rect x="680" y="46" width="14" height="14" fill="var(--acc)" opacity=".55"/><text x="702" y="58">train (everything earlier)</text>
+<rect x="680" y="70" width="14" height="14" fill="var(--grn)" opacity=".7"/><text x="702" y="82">test (the next block, never seen)</text>
+<text x="680" y="116">Then: production model retrained on all</text><text x="680" y="132">windows, calibration fit on the out-of-fold</text><text x="680" y="148">predictions, retrain every 6 h.</text>
+<text x="680" y="180">A final holdout (windows after a fixed</text><text x="680" y="196">date) is never used for tuning.</text>
+</g></svg>
+<figcaption>Time-ordered validation. Each fold is scored only on windows that happened after everything it trained on, which is the only honest test for a time series.</figcaption>
+</figure>
+<ol>
+<li><b>Collect.</b> 1 Hz Coinbase prices and Kalshi quotes, plus real Kalshi candlestick history for settled windows (backfillable from the public API).</li>
+<li><b>Label.</b> Each row is a moment inside a window. Its label is that window's actual settlement result (YES = 1).</li>
+<li><b>Engineer features.</b> The 23 above, all computed only from information available at that moment.</li>
+<li><b>Baseline first.</b> The closed-form GBM probability, to prove the learned model adds something.</li>
+<li><b>Walk-forward train and score</b> XGBoost against both the GBM and the market on Brier score, log loss and accuracy.</li>
+<li><b>Calibrate.</b> Platt scaling fit on out-of-fold predictions only, so the correction isn't fit on the data it's judged on. A second correction is fit on live paper outcomes once enough exist.</li>
+<li><b>Gate and simulate.</b> Edge threshold, price cap, Kalshi's fee formula and a volume-weighted fill against the real orderbook.</li>
+<li><b>Paper trade and retrain</b> on a schedule, with a pre-declared holdout period reserved for one-shot evaluation.</li>
+</ol>
+
+<h2>5. What the last full run showed (September data)</h2>
+<table>
+<tr><th>Model</th><th>Brier ↓</th><th>Log loss ↓</th><th>Accuracy</th></tr>
+<tr><td>XGBoost (walk-forward)</td><td>0.131</td><td>0.404</td><td>81.6%</td></tr>
+<tr><td>GBM baseline</td><td>0.148</td><td>0.453</td><td>78.8%</td></tr>
+<tr><td>Kalshi market mid</td><td>0.149</td><td>0.450</td><td>78.0%</td></tr>
+</table>
+<p>XGBoost beat both in all five folds. Where model and market disagreed by 20% or more, the model was right 76.7% of the time and the market 58.7%.</p>
+<div class="note"><b>Treat this as a hypothesis, not a result.</b>
+<ul>
+<li>Brier is not profit. Most scored rows are late in a window, where the outcome is nearly decided and everyone agrees.</li>
+<li>A 76.7% vs 58.7% gap in the largest-disagreement bucket is large enough to suspect leakage or stale historical quotes (candle closes aren't executable prices). I haven't ruled that out.</li>
+<li>The September run hasn't been reproduced on fresh data yet. A 60-day backfill is in progress for that.</li>
+<li>The numbers don't yet include realistic fills, so net-of-fee results may be much worse.</li>
+</ul></div>
+
+<h2>6. Planned validation before any trust</h2>
+<table>
+<tr><th>Step</th><th>Question it answers</th></tr>
+<tr><td>Leakage audit</td><td>Does any feature use information from after the prediction time? Is the 20%+ bucket an artifact?</td></tr>
+<tr><td>Reproduce on fresh data</td><td>Do the September gains hold on December windows?</td></tr>
+<tr><td>Net-of-fee P&amp;L backtest</td><td>One entry per window at a realistic ask, minus Kalshi fees: does it make money, with confidence intervals?</td></tr>
+<tr><td>Ablation</td><td>GBM only vs. current 23 features vs. a LightGBM variant with finer momentum and book imbalance: which inputs actually help?</td></tr>
+<tr><td>Paper trading, 1 contract / window</td><td>Live forward evidence, with a $2–4 session loss cap.</td></tr>
+</table>
+<p>If the net edge isn't clearly positive out of sample, the conclusion is that this market is too efficient for this model to trade profitably, and the system stays a research and charting tool.</p>
+</main></body></html>
