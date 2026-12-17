@@ -39,7 +39,14 @@ class KalshiClient:
         if not key_path:
             raise ValueError("KALSHI_PRIVATE_KEY_PATH not configured")
         pem_data = Path(key_path).expanduser().read_bytes()
-        self._private_key = serialization.load_pem_private_key(pem_data, password=None)
+        key = serialization.load_pem_private_key(pem_data, password=None)
+        if not hasattr(key, "key_size") or "RSA" not in type(key).__name__:
+            raise ValueError(
+                f"{key_path} holds a {type(key).__name__}, but Kalshi API keys are "
+                "RSA. Use the private key Kalshi generated for you (Account -> API "
+                "keys -> Create key), not another key."
+            )
+        self._private_key = key
         return self._private_key
 
     def _sign_request(self, method: str, path: str) -> Dict[str, str]:
