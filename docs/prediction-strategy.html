@@ -96,7 +96,7 @@ code{background:var(--card);padding:1px 5px;border-radius:4px;font-size:13px}
 <tr><td>Kalshi market mid</td><td>0.149</td><td>0.450</td><td>78.0%</td></tr>
 </table>
 <p>XGBoost beat both in all five folds. Where model and market disagreed by 20% or more, the model was right 76.7% of the time and the market 58.7%.</p>
-<div class="note"><b>Treat this as a hypothesis, not a result.</b>
+<div class="note"><b>Superseded: see section 6, which shows these numbers came from lookahead leakage.</b> Original caveats:
 <ul>
 <li>Brier is not profit. Most scored rows are late in a window, where the outcome is nearly decided and everyone agrees.</li>
 <li>A 76.7% vs 58.7% gap in the largest-disagreement bucket is large enough to suspect leakage or stale historical quotes (candle closes aren't executable prices). I haven't ruled that out.</li>
@@ -104,7 +104,20 @@ code{background:var(--card);padding:1px 5px;border-radius:4px;font-size:13px}
 <li>The numbers don't yet include realistic fills, so net-of-fee results may be much worse.</li>
 </ul></div>
 
-<h2>6. Planned validation before any trust</h2>
+<h2>6. Leakage audit result (Dec 2026, last 21 days, 1,939 windows)</h2>
+<div class="note"><b>The edge in section 5 was lookahead leakage.</b> Two bugs fed future prices into the features: backfilled snapshots took <code>btc_price</code> from the 1-minute candle that <i>opens</i> at the snapshot time (the price 60 seconds later), and the 1m/1h candle features were merged on a candle's open time but computed from its close, so rows saw the close of a candle that hadn't finished (up to 59 minutes ahead for the hourly one). Live inference has neither, so the backtest edge could never have shown up in paper trading.</div>
+<table>
+<tr><th></th><th>Legacy (with lookahead)</th><th>Causal (fixed)</th><th>Market</th></tr>
+<tr><td>Brier, all rows ↓</td><td>0.134</td><td>0.158</td><td>0.152</td></tr>
+<tr><td>Brier, rows with 5+ min left ↓</td><td>0.166</td><td>0.193</td><td>0.186</td></tr>
+<tr><td>Accuracy when model and market differ by 20%+</td><td>72% (market 54%)</td><td>52% (market 66%)</td><td></td></tr>
+<tr><td>1 contract/window, net of fee</td><td>+$0.148 avg, 64% wins</td><td>−$0.035 avg, 38% wins</td><td></td></tr>
+</table>
+<p>With the leak removed the model is slightly <i>worse</i> than the market, and the one-contract backtest loses money (95% CI −$0.063 to −$0.007 per contract, 1,048 trades). Caveats: 21 days is a short sample, and entry prices are quoted asks derived from candle bid/ask closes, not confirmed fills. Neither caveat is likely to turn a negative result into a profitable one. Reproduce with <code>PYTHONPATH=. python -m backend.research.leakage_audit 21</code>; raw output is in <code>docs/leakage_audit_results.json</code>.</p>
+
+<h2>7. What happens next</h2>
+<p>The fixes are in (<code>build_feature_frame(causal=True)</code> is now the default). The September model artifact was trained on leaky features and should not be trusted. The honest path is to retrain on causal data and look for any real signal: the quote-staleness idea, finer momentum, orderbook imbalance. If nothing beats the market out of sample after fees, this stays a research and charting tool.</p>
+
 <table>
 <tr><th>Step</th><th>Question it answers</th></tr>
 <tr><td>Leakage audit</td><td>Does any feature use information from after the prediction time? Is the 20%+ bucket an artifact?</td></tr>

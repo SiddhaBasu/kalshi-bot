@@ -1,0 +1,78 @@
+{
+  "legacy_lookahead": {
+    "windows": 1939,
+    "brier": {
+      "all_rows": {
+        "rows": 25558,
+        "xgb": 0.1339,
+        "gbm": 0.14653,
+        "market": 0.15181
+      },
+      "decision_rows_300s_plus_left": {
+        "rows": 17967,
+        "xgb": 0.16595,
+        "gbm": 0.17644,
+        "market": 0.18625
+      },
+      "last_60s": {
+        "rows": 2287,
+        "xgb": 0.02532,
+        "gbm": 0.07437,
+        "market": 0.02404
+      },
+      "edge_ge_20pct": {
+        "rows": 4122,
+        "model_acc": 0.7215,
+        "market_acc": 0.5376
+      }
+    },
+    "one_contract_backtest": {
+      "trades": 1713,
+      "win_rate": 0.6421,
+      "avg_net_pnl_per_contract": 0.1482,
+      "ci95": [
+        0.1261,
+        0.1702
+      ],
+      "total_net_pnl": 253.79
+    }
+  },
+  "causal": {
+    "windows": 1939,
+    "brier": {
+      "all_rows": {
+        "rows": 25558,
+        "xgb": 0.15841,
+        "gbm": 0.15619,
+        "market": 0.15181
+      },
+      "decision_rows_300s_plus_left": {
+        "rows": 17967,
+        "xgb": 0.19313,
+        "gbm": 0.1877,
+        "market": 0.18625
+      },
+      "last_60s": {
+        "rows": 2287,
+        "xgb": 0.02978,
+        "gbm": 0.04972,
+        "market": 0.02404
+      },
+      "edge_ge_20pct": {
+        "rows": 807,
+        "model_acc": 0.518,
+        "market_acc": 0.6555
+      }
+    },
+    "one_contract_backtest": {
+      "trades": 1048,
+      "win_rate": 0.3798,
+      "avg_net_pnl_per_contract": -0.035,
+      "ci95": [
+        -0.0627,
+        -0.0073
+      ],
+      "total_net_pnl": -36.7
+    }
+  }
+}

@@ -356,8 +356,39 @@ def _load_snapshots(since: datetime) -> pd.DataFrame:
         db.close()
 
 
-async def build_feature_frame(lookback_days: int = 60) -> pd.DataFrame:
-    """Join recorded orderbook snapshots with candle features and settlement labels."""
+def _repair_lookahead_btc_price(snap: pd.DataFrame, df1m: pd.DataFrame, lookahead: bool = False) -> pd.DataFrame:
+    """
+    Backfilled snapshots sit on exact minute boundaries (Kalshi's end_period_ts) and were
+    given btc_price = close of the 1m candle OPENING at that timestamp, i.e. the price one
+    minute in the FUTURE. Recompute it as the close of the last candle that had already
+    finished by the snapshot time. Live 1 Hz snapshots (fractional timestamps) are left alone.
+    """
+    ts = snap["timestamp"]
+    aligned = (ts.dt.second == 0) & (ts.dt.microsecond == 0)
+    if not aligned.any():
+        return snap
+    closes = df1m[["open_time", "close"]].copy()
+    # lookahead=True reproduces the legacy formula (candle OPENING at ts => price 60 s later);
+    # used only by the leakage audit to measure what the bug was worth.
+    closes["finished_at"] = (closes["open_time"] + (pd.Timedelta(0) if lookahead else pd.Timedelta(minutes=1))).astype("datetime64[ns]")
+    snap = snap.copy()
+    snap["timestamp"] = snap["timestamp"].astype("datetime64[ns]")
+    left = snap.loc[aligned, ["timestamp"]].reset_index().sort_values("timestamp")
+    fixed = pd.merge_asof(left, closes.sort_values("finished_at"),
+                          left_on="timestamp", right_on="finished_at", direction="backward",
+                          tolerance=pd.Timedelta(minutes=5))
+    snap.loc[fixed["index"].values, "btc_price"] = fixed["close"].values
+    return snap
+
+
+async def build_feature_frame(lookback_days: int = 60, causal: bool = True) -> pd.DataFrame:
+    """
+    Join recorded orderbook snapshots with candle features and settlement labels.
+
+    causal=True (default) uses only information available at each row's timestamp: only
+    finished candles, and no future btc_price on backfilled rows. causal=False reproduces
+    the legacy behavior (lookahead) solely so the leak can be measured -- never train on it.
+    """
     since = datetime.utcnow() - timedelta(days=lookback_days)
 
     snap = _load_snapshots(since)
@@ -370,6 +401,8 @@ async def build_feature_frame(lookback_days: int = 60) -> pd.DataFrame:
 
     df1m = _candle_features_1m(timedelta(days=lookback_days + 1))
     df1h = _candle_features_1h(timedelta(days=lookback_days + 1))
+
+    snap = _repair_lookahead_btc_price(snap, df1m, lookahead=not causal)
 
     snap = snap.dropna(subset=["floor_strike", "btc_price", "yes_bid", "yes_ask", "close_time", "open_time"])
     snap = snap[(snap["yes_bid"] > 0) & (snap["yes_ask"] > 0)]
@@ -389,14 +422,20 @@ async def build_feature_frame(lookback_days: int = 60) -> pd.DataFrame:
     df1m = df1m.rename(columns={"open_time": "candle_1m_open_time"})
     df1h = df1h.rename(columns={"open_time": "candle_1h_open_time"})
 
+    # A candle's features (close, returns, RSI, ...) are only knowable once it has FINISHED, so
+    # key the merge on open + interval, not open. Keying on open lets a row see the close of
+    # the candle it falls inside (up to 59 s ahead for 1m, up to 59 min for 1h).
+    df1m["candle_1m_known_at"] = (df1m["candle_1m_open_time"] + (pd.Timedelta(minutes=1) if causal else pd.Timedelta(0))).astype("datetime64[ns]")
+    df1h["candle_1h_known_at"] = (df1h["candle_1h_open_time"] + (pd.Timedelta(hours=1) if causal else pd.Timedelta(0))).astype("datetime64[ns]")
+    snap["timestamp"] = snap["timestamp"].astype("datetime64[ns]")
     merged = pd.merge_asof(
-        snap.sort_values("timestamp"), df1m.sort_values("candle_1m_open_time"),
-        left_on="timestamp", right_on="candle_1m_open_time", direction="backward",
+        snap.sort_values("timestamp"), df1m.sort_values("candle_1m_known_at"),
+        left_on="timestamp", right_on="candle_1m_known_at", direction="backward",
         tolerance=pd.Timedelta(minutes=10),
     )
     merged = pd.merge_asof(
-        merged.sort_values("timestamp"), df1h.sort_values("candle_1h_open_time"),
-        left_on="timestamp", right_on="candle_1h_open_time", direction="backward",
+        merged.sort_values("timestamp"), df1h.sort_values("candle_1h_known_at"),
+        left_on="timestamp", right_on="candle_1h_known_at", direction="backward",
         tolerance=pd.Timedelta(hours=2),
     )
 

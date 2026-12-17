@@ -53,7 +53,7 @@ async def _list_settled_markets(min_close_ts: int, max_close_ts: int) -> List[di
 def _nearest_btc_price(db, at: datetime) -> Optional[float]:
     row = (
         db.query(BtcCandle)
-        .filter(BtcCandle.granularity_seconds == 60, BtcCandle.open_time <= at)
+        .filter(BtcCandle.granularity_seconds == 60, BtcCandle.open_time <= at - timedelta(minutes=1))  # last FINISHED candle: its close is the price at `at`, not 60s after
         .order_by(BtcCandle.open_time.desc())
         .first()
     )
