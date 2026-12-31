@@ -13,4 +13,5 @@ Run ONE instance only. Before starting it, stop the PC collector (`live_switch o
    - `BTC_LIVE_DAILY_LOSS_LIMIT=10`
 4. Deploy. Health check path is `/api/health`; replicas are pinned to 1.
 5. Check the deploy logs for `btc_live_signal_job`, then open `https://<your-domain>/api/health`.
+   Every other page asks for a password: leave the username blank and enter the `KALSHI_API_KEY_ID` value (or set `DASHBOARD_PASSWORD` to use a different one).
 6. Real trading needs the DB switch too (`python -m backend.core.live_switch on` in the Railway shell). It starts OFF on a new volume.

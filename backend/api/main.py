@@ -7,6 +7,7 @@ from typing import List, Optional
 import asyncio
 import os
 
+from backend.api.auth import PasswordMiddleware
 from backend.config import settings
 from backend.models.database import get_db, init_db, SessionLocal, Signal, Trade, BotState, WhaleTrade
 from pydantic import BaseModel
@@ -17,6 +18,8 @@ app = FastAPI(
     version="4.0.0",
 )
 
+# Added before CORS so that CORS stays outermost and answers preflights itself.
+app.add_middleware(PasswordMiddleware)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["*"],

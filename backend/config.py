@@ -14,6 +14,9 @@ class Settings(BaseSettings):
     # It is written to a private file at startup and KALSHI_PRIVATE_KEY_PATH is pointed at it.
     KALSHI_PRIVATE_KEY: Optional[str] = None
 
+    # Password for the hosted API. Unset on Railway = KALSHI_API_KEY_ID is the password.
+    DASHBOARD_PASSWORD: Optional[str] = None
+
     # Bot behaviour
     SIMULATION_MODE: bool = True        # Set False in .env to place real orders
     WEATHER_BOT_ENABLED: bool = False   # Master switch for the weather scan/trade loop -- code stays in place, just never runs
