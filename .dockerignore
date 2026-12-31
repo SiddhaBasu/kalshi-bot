@@ -1,0 +1,12 @@
+.git
+.env
+.env.*
+**/node_modules
+frontend/dist
+**/__pycache__
+venv
+.venv
+*.db
+*.pem
+*.log
+.claude

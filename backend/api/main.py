@@ -1,11 +1,14 @@
 """FastAPI backend for Kalshi weather temperature trading bot."""
 from fastapi import FastAPI, Depends, HTTPException, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import FileResponse
+from fastapi.staticfiles import StaticFiles
 from sqlalchemy.orm import Session
 from datetime import datetime, timedelta
 from typing import List, Optional
 import asyncio
 import os
+from pathlib import Path
 
 from backend.api.auth import PasswordMiddleware
 from backend.config import settings
@@ -229,8 +232,16 @@ async def shutdown():
 # Core endpoints
 # ---------------------------------------------------------------------------
 
+# Built React dashboard (made by the Dockerfile; absent in a plain local run).
+FRONTEND_DIST = Path(__file__).resolve().parents[2] / "frontend" / "dist"
+if FRONTEND_DIST.is_dir():
+    app.mount("/assets", StaticFiles(directory=FRONTEND_DIST / "assets"), name="assets")
+
+
 @app.get("/")
 async def root():
+    if FRONTEND_DIST.is_dir():
+        return FileResponse(FRONTEND_DIST / "index.html")
     return {
         "status": "ok",
         "version": "4.0.0",
