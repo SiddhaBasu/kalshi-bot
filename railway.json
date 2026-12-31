@@ -6,6 +6,8 @@
   "deploy": {
     "startCommand": "python run.py",
     "healthcheckPath": "/api/health",
-    "restartPolicyType": "ON_FAILURE"
+    "restartPolicyType": "ALWAYS",
+    "numReplicas": 1,
+    "healthcheckTimeout": 120
   }
 }

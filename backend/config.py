@@ -10,6 +10,9 @@ class Settings(BaseSettings):
     # Kalshi API credentials
     KALSHI_API_KEY_ID: Optional[str] = None
     KALSHI_PRIVATE_KEY_PATH: Optional[str] = None
+    # Hosted deploys (Railway etc.) can't ship a key file: paste the PEM text into this secret instead.
+    # It is written to a private file at startup and KALSHI_PRIVATE_KEY_PATH is pointed at it.
+    KALSHI_PRIVATE_KEY: Optional[str] = None
 
     # Bot behaviour
     SIMULATION_MODE: bool = True        # Set False in .env to place real orders
@@ -139,3 +142,28 @@ class Settings(BaseSettings):
 
 
 settings = Settings()
+
+
+def _apply_hosting_overrides(cfg: Settings) -> None:
+    import os
+    import stat
+    import tempfile
+
+    # 1. Private key from an env secret -> private temp file.
+    if cfg.KALSHI_PRIVATE_KEY and not cfg.KALSHI_PRIVATE_KEY_PATH:
+        pem = cfg.KALSHI_PRIVATE_KEY.strip().strip('"').replace("\\n", "\n")
+        if "BEGIN" not in pem:
+            raise ValueError("KALSHI_PRIVATE_KEY does not look like PEM text (no BEGIN line)")
+        path = os.path.join(tempfile.gettempdir(), "kalshi_private_key.pem")
+        fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, stat.S_IRUSR | stat.S_IWUSR)
+        with os.fdopen(fd, "w") as f:
+            f.write(pem + "\n")
+        cfg.KALSHI_PRIVATE_KEY_PATH = path
+
+    # 2. Database on the attached volume, so a redeploy does not wipe the journal.
+    volume = os.environ.get("RAILWAY_VOLUME_MOUNT_PATH")
+    if volume and cfg.DATABASE_URL == "sqlite:///./tradingbot.db":
+        cfg.DATABASE_URL = f"sqlite:///{os.path.join(volume, 'tradingbot.db')}"
+
+
+_apply_hosting_overrides(settings)
